@@ -9,6 +9,7 @@ import { discoverCursor, refFromCursorFile } from "./adapters/cursor.js";
 import { discoverCopilot } from "./adapters/copilot.js";
 import { discoverDsh, discoverDshRef, dshLogVersion, isDshHeader, refFromDshFile, selectDshGenerations } from "./adapters/dsh.js";
 import { agyConversationId, discoverAgy, isAgyRow } from "./adapters/agy.js";
+import { discoverOrca, discoverOrcaDatabase, isOrcaId, orcaId, ORCA_DATABASE } from "./adapters/orca.js";
 import {
   discoverChatGpt,
   isChatGptShareSnapshot,
@@ -42,7 +43,7 @@ export {
   type ChatGptShareSnapshot,
 } from "./adapters/chatgpt.js";
 
-export const AGENTS: AgentKind[] = ["copilot", "claude", "codex", "chatgpt", "dsh", "cursor", "agy"];
+export const AGENTS: AgentKind[] = ["copilot", "claude", "codex", "chatgpt", "dsh", "cursor", "agy", "orca"];
 
 export async function discoverSessions(agents: AgentKind[] = AGENTS, roots: AgentRoots = {}): Promise<SessionRef[]> {
   const found: SessionRef[] = [];
@@ -53,18 +54,27 @@ export async function discoverSessions(agents: AgentKind[] = AGENTS, roots: Agen
   if (agents.includes("dsh")) found.push(...(await discoverDsh(roots.dsh)));
   if (agents.includes("cursor")) found.push(...(await discoverCursor(roots.cursor)));
   if (agents.includes("agy")) found.push(...(await discoverAgy(roots.agy)));
+  if (agents.includes("orca")) found.push(...(await discoverOrca(roots.orca)));
   return sortSessionRefs(await enrichSessionRefs(found));
 }
 
 export async function findSession(id: string, agents: AgentKind[] = AGENTS, roots: AgentRoots = {}): Promise<SessionRef | undefined> {
-  return findSessionAmong(await discoverSessions(agents, roots), id);
+  const scope = isOrcaId(id) ? agents.filter(agent => agent === "orca") : agents;
+  return findSessionAmong(await discoverSessions(scope, roots), id);
 }
 
 export function findSessionAmong(refs: SessionRef[], id: string): SessionRef | undefined {
   if (!id) return undefined;
+  const orcaUuid = orcaId(id);
+  if (isOrcaId(id)) {
+    if (!orcaUuid) return undefined;
+    refs = refs.filter(ref => ref.agent === "orca");
+    id = orcaUuid;
+  }
   // Exact matches take priority across agents and the DSH bare-UUID alias.
   const needles = id.startsWith("session-") ? [id] : [id, `session-${id}`];
-  const exact = refs.filter(session => needles.includes(session.id));
+  const exact = refs.filter(session => needles.includes(session.id)
+    || (session.agent === "orca" && orcaUuid !== undefined && session.id.toLowerCase() === orcaUuid));
   const matches = exact.length ? exact : refs.filter(session => needles.some(needle => session.id.startsWith(needle)));
   if (matches.length > 1) throw new Error(`ambiguous session id: ${id}; use a longer id or --agent/--file`);
   return matches[0];
@@ -179,6 +189,11 @@ function deriveId(path: string, agent: AgentKind, rows: unknown[]): string {
 /** Build a SessionRef from an explicit JSONL or ChatGPT snapshot file. */
 export async function refFromFile(path: string, agentOverride?: AgentKind): Promise<SessionRef> {
   const abs = expandHome(path);
+  if (agentOverride === "orca" || basename(abs) === ORCA_DATABASE) {
+    const refs = await refsFromOrcaFile(abs, agentOverride);
+    if (refs.length !== 1) throw new Error(`Orca journal has ${refs.length} sessions; select an id with show --file <path> <session-id>`);
+    return refs[0];
+  }
   if (agentOverride === "cursor" || abs.endsWith(".db")) {
     if (agentOverride && agentOverride !== "cursor") throw new Error(`Cursor SQLite source does not match --agent ${agentOverride}: ${path}`);
     const cursorRef = await refFromCursorFile(abs);
@@ -234,6 +249,11 @@ export async function refFromFile(path: string, agentOverride?: AgentKind): Prom
   return { agent, id: deriveId(abs, agent, rows), path: abs };
 }
 
+function refsFromOrcaFile(path: string, agentOverride?: AgentKind): Promise<SessionRef[]> {
+  if (agentOverride && agentOverride !== "orca") throw new Error(`Orca journal does not match --agent ${agentOverride}: ${path}`);
+  return discoverOrcaDatabase(path);
+}
+
 export function refFromUrl(value: string): SessionRef {
   if (!isHttpUrl(value)) throw new Error(`无效的 URL：${value}`);
   return refFromChatGptUrl(value);
@@ -249,19 +269,28 @@ export async function discoverPath(path: string, agentOverride?: AgentKind): Pro
   const abs = expandHome(path);
   if (!(await pathExists(abs))) throw new Error(`path not found: ${path}`);
   const info = await stat(abs);
-  if (info.isFile()) return enrichSessionRefs([await refFromFile(abs, agentOverride)]);
+  if (info.isFile()) {
+    const refs = agentOverride === "orca" || basename(abs) === ORCA_DATABASE
+      ? await refsFromOrcaFile(abs, agentOverride)
+      : [await refFromFile(abs, agentOverride)];
+    return sortSessionRefs(await enrichSessionRefs(refs));
+  }
+  if (agentOverride === "orca") return sortSessionRefs(await enrichSessionRefs(await discoverOrca(abs)));
   const files = selectDshGenerations(await walkFiles(
     abs,
     // `history.jsonl` is the Antigravity per-home conversation index, not a
     // session transcript — restored AGY homes carry it next to brain/, and a
     // directory walk must not fail on it.
     (candidate) => (basename(candidate) !== "history.jsonl")
-      && (basename(candidate) === "store.db" || candidate.endsWith(".jsonl") || candidate.endsWith(".chatgpt-share.json"))
+      && ([ORCA_DATABASE, "store.db"].includes(basename(candidate)) || candidate.endsWith(".jsonl") || candidate.endsWith(".chatgpt-share.json"))
       || (candidate.endsWith(".jsonl.zstd") && dshLogVersion(candidate) !== undefined),
   ));
-  const refs = await mapConcurrent(files, 8, file => dshLogVersion(file) !== undefined && (!agentOverride || agentOverride === "dsh")
-    ? discoverDshRef(file) : refFromFile(file, agentOverride));
-  return sortSessionRefs(await enrichSessionRefs(refs));
+  const refs = await mapConcurrent(files, 8, async file => {
+    if (basename(file) === ORCA_DATABASE) return refsFromOrcaFile(file, agentOverride);
+    return [dshLogVersion(file) !== undefined && (!agentOverride || agentOverride === "dsh")
+      ? await discoverDshRef(file) : await refFromFile(file, agentOverride)];
+  });
+  return sortSessionRefs(await enrichSessionRefs(refs.flat()));
 }
 
 /**

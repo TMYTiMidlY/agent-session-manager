@@ -17,7 +17,8 @@ export function parseAgents(value: string): AgentKind[] {
   if (value === "all") return AGENTS;
   if (value === "cursor-agent") return ["cursor"];
   if (value === "antigravity") return ["agy"];
-  if (value === "copilot" || value === "claude" || value === "codex" || value === "chatgpt" || value === "dsh" || value === "cursor" || value === "agy") return [value];
+  const agent = AGENTS.find(agent => agent === value);
+  if (agent) return [agent];
   throw new Error(`unknown agent: ${value}`);
 }
 
@@ -41,6 +42,7 @@ export function rootsFromOptions(opts: Record<string, unknown>): AgentRoots {
     dsh: typeof opts.dshRoot === "string" ? opts.dshRoot : undefined,
     cursor: typeof opts.cursorRoot === "string" ? opts.cursorRoot : undefined,
     agy: typeof opts.agyRoot === "string" ? opts.agyRoot : undefined,
+    orca: typeof opts.orcaRoot === "string" ? opts.orcaRoot : undefined,
   };
 }
 

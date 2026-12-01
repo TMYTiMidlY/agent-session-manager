@@ -1,4 +1,4 @@
-export type AgentKind = "copilot" | "claude" | "codex" | "chatgpt" | "dsh" | "cursor" | "agy";
+export type AgentKind = "copilot" | "claude" | "codex" | "chatgpt" | "dsh" | "cursor" | "agy" | "orca";
 
 export interface AgentRoots {
   copilot?: string;
@@ -9,6 +9,7 @@ export interface AgentRoots {
   dsh?: string;
   cursor?: string;
   agy?: string;
+  orca?: string;
 }
 
 export interface SessionRef {
@@ -39,7 +40,7 @@ export interface SessionRef {
  * `turns` table when a session's events.jsonl is absent (e.g. pruned/old).
  */
 export interface SessionSource {
-  kind: "events" | "db-turns" | "chatgpt-share" | "cursor-store" | "agy-transcript";
+  kind: "events" | "db-turns" | "chatgpt-share" | "cursor-store" | "agy-transcript" | "orca-journal";
   path: string;
   lossy: boolean;
   /** Human-readable caveat explaining exactly what the source omitted. */

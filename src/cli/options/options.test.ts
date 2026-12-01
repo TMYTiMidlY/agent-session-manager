@@ -7,10 +7,11 @@ import { agentOverrideFromOptions, parseAgents, rootsFromOptions } from "./resol
 describe("read command options", () => {
   it.each(["list", "search", "show", "html", "md"])("exposes DSH selection and a root override on %s", (name) => {
     const command = buildProgram().commands.find((candidate) => candidate.name() === name);
-    expect(command?.options.find(option => option.long === "--agent")?.description).toContain("copilot|claude|codex|chatgpt|dsh|cursor (cursor-agent)|agy (antigravity)|all");
+    expect(command?.options.find(option => option.long === "--agent")?.description).toContain("copilot|claude|codex|chatgpt|dsh|cursor (cursor-agent)|agy (antigravity)|orca|all");
     expect(command?.helpInformation()).toContain("--cursor-root <path>");
     expect(command?.helpInformation()).toContain("--dsh-root <path>");
     expect(command?.helpInformation()).toContain("--agy-root <path>");
+    expect(command?.helpInformation()).toContain("--orca-root <path>");
   });
 
   it("accepts Cursor Agent aliases and its independent root", () => {
@@ -37,7 +38,7 @@ describe("read command options", () => {
 
   it("includes DSH in all agents while retaining the existing selectors", () => {
     expect(parseAgents("all")).toContain("dsh");
-    for (const agent of ["copilot", "claude", "codex", "chatgpt"]) {
+    for (const agent of ["copilot", "claude", "codex", "chatgpt", "orca"]) {
       expect(parseAgents(agent)).toEqual([agent]);
     }
     expect(() => parseAgents("unknown")).toThrow("unknown agent: unknown");
@@ -47,10 +48,10 @@ describe("read command options", () => {
   it("keeps root overrides independent and ignores a non-string DSH root", () => {
     expect(rootsFromOptions({
       copilotRoot: "/copilot", copilotDb: "/copilot.db", claudeRoot: "/claude",
-      codexRoot: "/codex", chatgptRoot: "/chatgpt", dshRoot: "/dsh",
+      codexRoot: "/codex", chatgptRoot: "/chatgpt", dshRoot: "/dsh", orcaRoot: "/orca",
     })).toEqual({
       copilot: "/copilot", copilotDb: "/copilot.db", claude: "/claude",
-      codex: "/codex", chatgpt: "/chatgpt", dsh: "/dsh",
+      codex: "/codex", chatgpt: "/chatgpt", dsh: "/dsh", orca: "/orca",
     });
     expect(rootsFromOptions({}).dsh).toBeUndefined();
     expect(rootsFromOptions({ dshRoot: 42 }).dsh).toBeUndefined();

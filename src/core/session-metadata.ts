@@ -29,7 +29,7 @@ export async function sessionMetadata(ref: SessionRef): Promise<SessionRef> {
   } catch {
     // Keep disappearing/unreadable refs visible; parsing reports the actual refusal.
   }
-  if (ref.agent === "dsh" || ref.agent === "chatgpt" || ref.agent === "cursor" || ref.source?.kind === "db-turns") return result;
+  if (ref.agent === "dsh" || ref.agent === "chatgpt" || ref.agent === "cursor" || ref.agent === "orca" || ref.source?.kind === "db-turns") return result;
   try {
     let sampled = 0;
     for await (const value of iterateJsonl(ref.path)) {
@@ -63,9 +63,14 @@ export async function enrichSessionRefs(refs: SessionRef[]): Promise<SessionRef[
   return mapConcurrent(refs, 8, sessionMetadata);
 }
 
+// Orca journal mtime is shared across all its sessions, and may lag the WAL.
+function activityTime(ref: SessionRef): string {
+  return (ref.agent === "orca" ? ref.updatedAt ?? ref.startedAt : ref.mtime) ?? "";
+}
+
 /** Stable newest-first ordering, with deterministic ties and undated refs last. */
 export function sortSessionRefs(refs: readonly SessionRef[], sort: "mtime" | "id" = "mtime"): SessionRef[] {
-  return [...refs].sort((a, b) => (sort === "mtime" ? (b.mtime ?? "").localeCompare(a.mtime ?? "") : 0)
+  return [...refs].sort((a, b) => (sort === "mtime" ? activityTime(b).localeCompare(activityTime(a)) : 0)
     || a.agent.localeCompare(b.agent) || a.id.localeCompare(b.id) || a.path.localeCompare(b.path));
 }
 

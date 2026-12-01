@@ -5,7 +5,7 @@
 ![pnpm](https://img.shields.io/badge/pnpm-10.x-f69220?logo=pnpm&logoColor=white)
 ![Vitest](https://img.shields.io/badge/tests-Vitest-6E9F18?logo=vitest&logoColor=white)
 
-**把编码 agent 的 CLI 会话与公开 ChatGPT 分享导出成 Markdown 或单文件 HTML。** `asmgr`（Agent Session ManaGeR）读取 GitHub Copilot CLI、Claude Code、OpenAI Codex CLI、DeepSeek Harness（DSH）、Cursor Agent 及 Antigravity CLI（AGY）写在本地的会话历史，也可捕获公开 ChatGPT `/share/` 页面，再把选定的会话导出成自包含报告；来源无法完整保留的内容会显式标记。它是**一个**无 scope 的公开 npm 包，命令也叫 `asmgr`；HTML 与 Markdown 是它的导出能力，而非独立发布的产品。
+**把编码 agent 的会话与公开 ChatGPT 分享导出成 Markdown 或单文件 HTML。** `asmgr`（Agent Session ManaGeR）读取 GitHub Copilot CLI、Claude Code、OpenAI Codex CLI、DeepSeek Harness（DSH）、Cursor Agent、Antigravity CLI（AGY）和 Orca 写在本地的会话历史，也可捕获公开 ChatGPT `/share/` 页面，再把选定的会话导出成自包含报告；来源无法完整保留的内容会显式标记。它是**一个**无 scope 的公开 npm 包，命令也叫 `asmgr`；HTML 与 Markdown 是它的导出能力，而非独立发布的产品。
 
 HTML 产物高度复刻 Copilot CLI 内置 `/share html` 的排版（Primer 主题、sticky header、类型筛选 pill、侧栏目录、上一条/下一条用户消息跳转、搜索），差异见 [ADR 0003](docs/adr/0003-archive-reconstruction-fidelity.md)。Markdown 产物遵循 Copilot CLI `/share file` 的结构与约定（`### 💬/👤/🔧/✅` 标题、`<sub>⏱️</sub>` 耗时戳、`<details>` 折叠、diff 围栏、`[!NOTE]` 头块）。
 
@@ -23,6 +23,7 @@ HTML 产物高度复刻 Copilot CLI 内置 `/share html` 的排版（Primer 主�
 | 搜索本地历史 | `asmgr search "关键词" --agent all` |
 | 在单个会话内搜索 | `asmgr search "关键词" --session <session-id>` |
 | 打印一个会话 | `asmgr show <session-id> --agent claude` |
+| 读取 Orca 对话主干 | `asmgr show orca_session_id:<uuid> --format dialogue` |
 | 只看对话主干（跳过工具调用） | `asmgr show <session-id> --format dialogue` |
 | 只取第 N 轮对话（如第一轮） | `asmgr show <session-id> --turn 1` |
 | 原样输出选中正文 | `asmgr show <session-id> --turn 1 --role user --format plain` |
@@ -46,6 +47,7 @@ HTML 产物高度复刻 Copilot CLI 内置 `/share html` 的排版（Primer 主�
 - **DeepSeek Harness（DSH）**：读取 `${DSH_HOME:-~/.dsh}/sessions/<project>/<session>/session[.vN].jsonl[.zstd]`；用 `--dsh-root <path>` 覆盖会话根目录。目录发现选择每个会话的最高版本文件；`--file` 指向单个文件时读取指定版本。
 - **Cursor Agent**：只读 `~/.cursor/chats/<workspace-hash>/<session-id>/store.db` 及相邻 metadata；`--agent cursor`（别名 `cursor-agent`）、`--cursor-root <path>`，也支持 `--file /path/to/store.db`。只读取当前 root 的可达消息图，不混入孤立旧分支。该闭源存储没有稳定公开协议；未验证的 protobuf 数字、缺失 token 用量和逐消息时间戳不做推断，局部缺失会给出诊断。
 - **Antigravity CLI（AGY）**：只读 `${AGY_HOME:-~}/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` 及同行对齐的 `transcript_full.jsonl`（解析优先读未截断版本）；`--agent agy`（别名 `antigravity`）、`--agy-root <path>`，也支持 `--file` 指向单个 transcript。cwd 从同级的 `history.jsonl`（conversationId → workspace 索引）富化；无人类输入的会话按派发消息归类为 subagent 并记录父会话。格式细节见 [AGY 格式说明](docs/agy-format.md)。
+- **Orca 结构化 Chat**：从 `agent-session-domain.db` 读取当前会话代和可见顶层条目，已验证 Orca v1.4.283。Linux 默认目录为 `${XDG_CONFIG_HOME:-~/.config}/orca`，可用 `--orca-root <path>` 指定其他目录，或用 `--file <path>` 指向数据库。用 `--agent orca` 列出会话或按 UUID 查找，也可用 `orca_session_id:<uuid>` 直接选择 Orca 来源。适配器读取文字、工具摘要和事件类型，工作目录和 token 用量留空。
 - **ChatGPT 公共分享**：`asmgr import <url>` 从 `/share/<id>` 页面的 React Router 水合数据读取
   `linear_conversation`。默认托管目录中的快照会自动进入 `list/search/show/html/md`；
   也可把 URL 直接传给 `show/html/md`，不落盘使用。

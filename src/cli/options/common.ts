@@ -29,7 +29,7 @@ export function withRole(cmd: Command): Command {
 
 /** `-a, --agent` selector. */
 export function withAgent(cmd: Command): Command {
-  return cmd.option("-a, --agent <agent>", "copilot|claude|codex|chatgpt|dsh|cursor (cursor-agent)|agy (antigravity)|all", "all");
+  return cmd.option("-a, --agent <agent>", "copilot|claude|codex|chatgpt|dsh|cursor (cursor-agent)|agy (antigravity)|orca|all", "all");
 }
 
 /**
@@ -52,7 +52,8 @@ export function withRoots(cmd: Command): Command {
     .option("--chatgpt-root <path>", "覆盖托管的 ChatGPT 导入目录")
     .option("--dsh-root <path>", "override DeepSeek Harness sessions root")
     .option("--cursor-root <path>", "override Cursor Agent chats root")
-    .option("--agy-root <path>", "override Antigravity CLI brain root (default $AGY_HOME/.gemini/antigravity-cli/brain)");
+    .option("--agy-root <path>", "override Antigravity CLI brain root (default $AGY_HOME/.gemini/antigravity-cli/brain)")
+    .option("--orca-root <path>", "override the Orca state directory containing agent-session-domain.db");
 }
 
 /** agent + source + roots, in the historical order — for commands with no interleaved options. */

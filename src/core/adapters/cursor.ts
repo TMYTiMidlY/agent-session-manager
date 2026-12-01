@@ -28,7 +28,7 @@
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import type {
   AgentKind,
   MessageBlock,
@@ -42,6 +42,7 @@ import type {
 import { computeStats, createDocumentBuilder, projectEntries } from "../normalized.js";
 import { expandHome, pathExists, readJson, walkFiles } from "../fs.js";
 import { contentToText } from "../text.js";
+import { withReadOnlyDatabase as readSqlite, type ReadOnlyDatabase as RoDatabase } from "../sqlite-readonly.js";
 
 /** Canonical source tags, shared with discovery and CLI aliases. */
 export const CURSOR_AGENT: AgentKind = "cursor";
@@ -71,67 +72,10 @@ export class CursorAdapterError extends Error {
 // Read-only SQLite access (node:sqlite preferred; bun:sqlite fallback).
 // ---------------------------------------------------------------------------
 
-interface RoStatement {
-  all(...params: unknown[]): unknown[];
-  get(...params: unknown[]): unknown;
-}
-interface RoDatabase {
-  prepare(sql: string): RoStatement;
-  exec(sql: string): unknown;
-  close(): void;
-}
-
-function wrapDatabase(db: unknown): RoDatabase {
-  const native = db as {
-    prepare(sql: string): { all(...p: unknown[]): unknown[]; get(...p: unknown[]): unknown };
-    exec(sql: string): unknown;
-    close(): void;
-  };
-  return {
-    prepare: (sql) => ({
-      all: (...params) => native.prepare(sql).all(...params) as unknown[],
-      get: (...params) => native.prepare(sql).get(...params),
-    }),
-    exec: (sql) => native.exec(sql),
-    close: () => native.close(),
-  };
-}
-
-async function openReadOnlyDatabase(path: string): Promise<RoDatabase> {
-  let open: (() => unknown) | undefined;
-  if (process.versions.bun) {
-    const specifier = "bun:sqlite";
-    try {
-      const mod = (await import(specifier)) as { Database?: new (file: string, options: { readonly: boolean }) => unknown };
-      if (mod.Database) { const Database = mod.Database; open = () => new Database(path, { readonly: true }); }
-    } catch { /* An unavailable runtime is distinct from a broken source database. */ }
-  } else {
-    try {
-      const { DatabaseSync } = await import("node:sqlite");
-      open = () => new DatabaseSync(`${pathToFileURL(path).href}?mode=ro`, { readOnly: true });
-    } catch { /* Older Node releases do not provide node:sqlite. */ }
-  }
-  if (!open) throw new CursorAdapterError("runtime-unsupported", "Cursor requires Node node:sqlite or Bun bun:sqlite with read-only support");
-  // Once a runtime is available, open/query failures describe the source, not missing capabilities.
-  const db = wrapDatabase(open());
-  try { db.exec("PRAGMA query_only = ON"); }
-  catch (error) { db.close(); throw error; }
-  return db;
-}
-
-async function withReadOnlyDatabase<T>(path: string, query: (db: RoDatabase) => T): Promise<T> {
-  const db = await openReadOnlyDatabase(path);
-  try {
-    db.exec("BEGIN"); // One read snapshot for the root metadata and referenced blob graph.
-    return query(db);
-  } finally {
-    try { db.exec("ROLLBACK"); } catch { /* Closing also releases an unfinished read transaction. */ }
-    try {
-      db.close();
-    } catch {
-      // A failed connection has nothing useful left to close.
-    }
-  }
+function withReadOnlyDatabase<T>(path: string, query: (db: RoDatabase) => T): Promise<T> {
+  return readSqlite(path, query, () => new CursorAdapterError(
+    "runtime-unsupported", "Cursor requires Node node:sqlite or Bun bun:sqlite with read-only support",
+  ));
 }
 
 // ---------------------------------------------------------------------------

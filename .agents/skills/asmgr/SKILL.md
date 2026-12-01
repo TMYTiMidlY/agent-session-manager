@@ -1,11 +1,11 @@
 ---
 name: asmgr
-description: 查找、回读、检索、导出 Copilot CLI / Claude Code / Codex / DeepSeek Harness / Cursor / Antigravity / ChatGPT 分享的本地会话时使用。核心思路：先确认来源工具与会话 ID，再用一条 CLI 完成 定位 → 按轮次/角色过滤 → 原样输出或导出 HTML/Markdown，全程对 agent 状态目录只读。
+description: 查找、回读、检索、导出 Copilot CLI / Claude Code / Codex / DeepSeek Harness / Cursor / Antigravity / Orca / ChatGPT 分享的本地会话时使用。核心思路：先确认来源工具与会话 ID，再用一条 CLI 完成 定位 → 按轮次/角色过滤 → 原样输出或导出 HTML/Markdown，全程对 agent 状态目录只读。
 ---
 
 # asmgr
 
-asmgr（Agent Session ManaGeR）读取编码 agent 写在本地的会话历史，输出对话文本、结构化 JSON 或自包含 HTML/Markdown 报告。支持的来源：Copilot CLI（`~/.copilot`）、Claude Code（`~/.claude`）、Codex CLI（`~/.codex`）、DeepSeek Harness/DSH（`${DSH_HOME:-~/.dsh}`）、Cursor Agent（`~/.cursor`）、Antigravity CLI/AGY（`${AGY_HOME:-~}/.gemini/antigravity-cli/brain`）、公开 ChatGPT `/share/` 页面（需先导入或直接给 URL）。
+asmgr（Agent Session ManaGeR）读取编码 agent 写在本地的会话历史，输出对话文本、结构化 JSON 或自包含 HTML/Markdown 报告。支持的来源：Copilot CLI（`~/.copilot`）、Claude Code（`~/.claude`）、Codex CLI（`~/.codex`）、DeepSeek Harness/DSH（`${DSH_HOME:-~/.dsh}`）、Cursor Agent（`~/.cursor`）、Antigravity CLI/AGY（`${AGY_HOME:-~}/.gemini/antigravity-cli/brain`）、Orca 结构化 Chat（Linux 默认 `${XDG_CONFIG_HOME:-~/.config}/orca/agent-session-domain.db`）、公开 ChatGPT `/share/` 页面（需先导入或直接给 URL）。
 
 对 agent 状态目录**只读**。会话收尾/交接盘点类流程（如 `dredge-up` skill）也消费本 CLI 回读原始对话；本 skill 是工具层，规定何时、怎样调用。
 
@@ -32,7 +32,7 @@ npm i -g asmgr          # 需要 Node ≥ 22
 
 ## <a id="confirm-source"></a>确认会话来源
 
-用户只给会话 ID、未说明来源工具时，先向用户提问并等待回答（Copilot CLI、Claude Code、Codex、DSH、Cursor、Antigravity 还是导入的 ChatGPT 快照），确认后再读取；这一步**不**按 ID 形状、当前运行环境或默认搜索结果猜测——猜错来源会读错会话。确认后，所有按 ID 读取或检索的命令都带 `--agent <agent>`（取值 `copilot|claude|codex|dsh|cursor|agy|chatgpt|all`）。
+会话标识 `orca_session_id:<uuid>` 本身指明了 Orca 来源，可直接执行 `asmgr show orca_session_id:<uuid> --format dialogue`。用户只给裸 ID，且尚未说明来源工具时，先确认来源再读。按裸 ID 读取或检索时带上 `--agent <agent>`（取值 `copilot|claude|codex|dsh|cursor|agy|orca|chatgpt|all`）。
 
 定位会话的优先顺序：
 
