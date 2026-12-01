@@ -28,6 +28,42 @@ const record = (value: unknown): Record<string, unknown> =>
 const str = (value: unknown): string | undefined =>
   typeof value === "string" && value ? value : undefined;
 
+const CONTEXT_PREFIXES = [
+  "<user_instructions>", "<environment_context>", "<turn_context>", "<codex_internal_context", "<skill>",
+];
+const CONTEXT_TAGS = ["recommended_plugins", "goal_context", "subagent_notification"];
+// Codex emits either heading with this wrapper. A heading alone is ordinary text.
+const AGENTS_INSTRUCTIONS = /^# AGENTS\.md instructions(?: for [^\r\n]+)?[ \t]*\r?\n\s*<INSTRUCTIONS>\r?\n[\s\S]*\r?\n<\/INSTRUCTIONS>[ \t\r\n]*$/;
+const CONTEXT_CONTENT_KINDS = new Set([
+  "agents_md.instructions", "environments.environment_context",
+  "plugins.recommendations", "multi_agent.subagent_notification", "agent_message_board.notification",
+]);
+
+export function isCodexContextText(value: string): boolean {
+  const text = value.trimStart();
+  if (AGENTS_INSTRUCTIONS.test(text) || CONTEXT_PREFIXES.some(prefix => text.startsWith(prefix))) return true;
+  if (!text.startsWith("<")) return false;
+  const wrapped = text.trimEnd().toLowerCase();
+  return CONTEXT_TAGS.some(tag => wrapped.startsWith(`<${tag}>`) && wrapped.endsWith(`</${tag}>`));
+}
+
+function codexUserContext(payload: Record<string, unknown>): boolean {
+  const content = payload.content;
+  if (typeof content === "string") return isCodexContextText(content);
+  if (!Array.isArray(content) || !content.length) return false;
+  const kinds = record(payload.internal_chat_message_metadata_passthrough).content_item_kinds;
+  const alignedKinds = Array.isArray(kinds) && kinds.length === content.length ? kinds : [];
+  // Codex can coalesce multiple injected fragments into a single user-role
+  // item. Classify the original blocks, before flattening their text.
+  return content.every((block, index) => {
+    const kind = str(alignedKinds[index]);
+    if (kind?.startsWith("user.")) return false;
+    if (kind && CONTEXT_CONTENT_KINDS.has(kind)) return true;
+    const text = str(record(block).text);
+    return text !== undefined && isCodexContextText(text);
+  });
+}
+
 /**
  * Split a message content array into native blocks: text-bearing blocks
  * join the entry text; image/audio/unknown blocks are preserved raw in
@@ -188,6 +224,11 @@ export async function parseCodex(ref: SessionRef): Promise<ParsedSession> {
         continue;
       }
       const { text, blocks } = messageContent(payload.content);
+      const injectedContext = role === "user" && codexUserContext(payload);
+      const data = {
+        ...(blocks !== undefined ? { blocks } : {}),
+        ...(role === "user" && (injectedContext || isCodexContextText(text)) ? { injectedContext } : {}),
+      };
       entries.push({
         index: entries.length,
         role,
@@ -195,7 +236,7 @@ export async function parseCodex(ref: SessionRef): Promise<ParsedSession> {
         text,
         timestamp,
         rawType: `${type}/${itemType}/${role}`,
-        ...(blocks !== undefined ? { data: { blocks } } : {}),
+        ...(Object.keys(data).length ? { data } : {}),
       });
       handled++;
     } else if (itemType.includes("reasoning")) {

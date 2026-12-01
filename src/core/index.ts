@@ -4,7 +4,7 @@ import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 import type { AgentKind, AgentRoots, ParsedSession, SearchHit, SessionRef, SessionSource, TimelineEntry } from "./types.js";
 import { discoverClaude } from "./adapters/claude.js";
-import { discoverCodex } from "./adapters/codex.js";
+import { discoverCodex, isCodexContextText } from "./adapters/codex.js";
 import { discoverCursor, refFromCursorFile } from "./adapters/cursor.js";
 import { discoverCopilot } from "./adapters/copilot.js";
 import { discoverDsh, discoverDshRef, dshLogVersion, isDshHeader, refFromDshFile, selectDshGenerations } from "./adapters/dsh.js";
@@ -286,11 +286,12 @@ export function sessionToText(session: ParsedSession): string {
 export function sessionToDialogue(session: ParsedSession): string {
   // Filter by normalized role so the spine works across adapters: Copilot uses
   // kind "message", Claude "text", Codex "message"/"compacted". Any user or
-  // assistant entry is dialogue; tool/reasoning/notification carry role "tool"/
-  // "reasoning"/"event" and drop out. Compaction recaps are kept explicitly
-  // (Copilot "compaction" event, Codex "compacted").
+  // assistant entry is dialogue. Codex's synthetic user context and regular
+  // tool/reasoning/event rows drop out. Compaction recaps are kept explicitly.
   const entries = session.entries.filter((entry) =>
     !entry.tool && entry.role !== "tool" && (
+      session.agent !== "codex" || !isInjectedUserContext(session.agent, entry)
+    ) && (
       entry.role === "user"
       || entry.role === "assistant"
       || entry.kind === "compaction"
@@ -305,21 +306,6 @@ export function sessionToPlain(session: ParsedSession, entries: TimelineEntry[] 
 }
 
 /**
- * Codex records these as user-role response items, but they are harness
- * injections, not human prompts. Verified against real rollouts: project
- * instructions at session start, skill bodies loaded mid-session, and
- * goal-continuation context wrapped in <codex_internal_context ...>.
- */
-const CODEX_INJECTED_USER_PREFIXES = [
-  "# AGENTS.md instructions for",
-  "<user_instructions>",
-  "<environment_context>",
-  "<turn_context>",
-  "<codex_internal_context",
-  "<skill>",
-] as const;
-
-/**
  * True for user-role entries that carry injected context instead of a human
  * prompt. Claude marks its injections with row flags; DSH keeps named
  * non-user producers out of user entries already, and Copilot/ChatGPT user
@@ -328,8 +314,7 @@ const CODEX_INJECTED_USER_PREFIXES = [
 export function isInjectedUserContext(agent: AgentKind, entry: TimelineEntry): boolean {
   if (entry.role !== "user") return false;
   if (agent === "codex") {
-    const text = entry.text.trimStart();
-    return CODEX_INJECTED_USER_PREFIXES.some((prefix) => text.startsWith(prefix));
+    return typeof entry.data?.injectedContext === "boolean" ? entry.data.injectedContext : isCodexContextText(entry.text);
   }
   if (agent === "claude") {
     return entry.data?.isMeta === true || entry.data?.isCompactSummary === true;

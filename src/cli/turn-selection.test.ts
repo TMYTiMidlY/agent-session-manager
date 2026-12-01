@@ -90,6 +90,51 @@ async function run(args: string[]): Promise<string> {
 }
 
 describe("show --turn and --format plain", () => {
+  it("recognizes the bare Codex AGENTS envelope while keeping genuine prompts with its heading", async () => {
+    const dir = await root();
+    const rows = codexRows("agents-heading");
+    const injected = "# AGENTS.md instructions\r\n\r\n<INSTRUCTIONS>\r\nsynthetic bootstrap\r\n</INSTRUCTIONS>";
+    const human = "# AGENTS.md instructions\nCan you review how this heading reads?";
+    const message = (role: string, text: string, phase?: string) => ({
+      type: "response_item", payload: { type: "message", role, phase,
+        content: [{ type: role === "user" ? "input_text" : "output_text", text }] },
+    });
+    rows.splice(1, 1, message("user", injected), message("user", "<recommended_plugins>\nSynthetic suggestion\n</recommended_plugins>"));
+    rows.push(message("user", human), message("assistant", "Working on it.", "commentary"),
+      message("assistant", "Here is the revised heading.", "final_answer"));
+    const file = await writeRows(join(dir, "agents-heading.jsonl"), rows);
+    const dialogue = await run(["show", "--file", file, "--format", "dialogue"]);
+    expect(dialogue).not.toContain("synthetic bootstrap");
+    expect(dialogue).not.toContain("Synthetic suggestion");
+    expect(dialogue).toContain(human);
+    const turn = await run(["show", "--file", file, "--turn", "3", "--format", "dialogue"]);
+    expect(turn).toContain(human);
+    expect(turn).toContain("Working on it.");
+    expect(turn).toContain("Here is the revised heading.");
+    expect(await run(["show", "--file", file, "--turn", "1", "--role", "user", "-f", "plain"])).toBe(`${PROMPT_ONE}\n`);
+    expect(await run(["show", "--file", file])).toContain("synthetic bootstrap");
+  });
+
+  it("uses Codex content boundaries and protects a user-authored copy of the exact envelope", async () => {
+    const dir = await root();
+    const rows = codexRows("agents-multiple-blocks");
+    const text = "# AGENTS.md instructions\n\n<INSTRUCTIONS>\nSynthetic instructions\n</INSTRUCTIONS>";
+    const contents = (...texts: string[]) => texts.map(text => ({ type: "input_text", text }));
+    rows.splice(1, 1, { type: "response_item", payload: { type: "message", role: "user",
+      content: contents(text, "<environment_context>\n<cwd>/synthetic</cwd>\n</environment_context>"),
+      internal_chat_message_metadata_passthrough: { content_item_kinds: ["agents_md.instructions", "environments.environment_context"] },
+    } });
+    rows.push({ type: "response_item", payload: { type: "message", role: "user", content: contents(text),
+      internal_chat_message_metadata_passthrough: { content_item_kinds: ["user.text"] },
+    } });
+    const file = await writeRows(join(dir, "agents-multiple-blocks.jsonl"), rows);
+    const output = await run(["show", "--file", file, "--role", "user", "--format", "dialogue"]);
+    expect(output).not.toContain("<environment_context>");
+    expect(output.split("Synthetic instructions")).toHaveLength(2);
+    expect(await run(["show", "--file", file, "--turn", "1", "--role", "user", "-f", "plain"])).toBe(`${PROMPT_ONE}\n`);
+    expect(await run(["show", "--file", file, "--turn", "3", "--role", "user", "-f", "plain"])).toBe(`${text}\n`);
+  });
+
   it("prints the first human turn's user text verbatim, excluding injected context", async () => {
     const dir = await root();
     const file = await writeRows(join(dir, "turn-main.jsonl"), codexRows("turn-main"));
