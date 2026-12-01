@@ -1,3 +1,10 @@
+# [0.9.0](https://github.com/TMYTiMidlY/agent-session-manager/compare/v0.8.1...v0.9.0) (2026-12-01)
+
+
+### Features
+
+* **orca:** read structured chat sessions ([d4c11d1](https://github.com/TMYTiMidlY/agent-session-manager/commit/d4c11d106d0da7082f56c85394d2192957a9d055))
+
 ## [0.8.1](https://github.com/TMYTiMidlY/agent-session-manager/compare/v0.8.0...v0.8.1) (2026-12-01)
 
 
