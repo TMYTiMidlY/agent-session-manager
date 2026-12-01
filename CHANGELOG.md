@@ -1,3 +1,10 @@
+## [0.8.1](https://github.com/TMYTiMidlY/agent-session-manager/compare/v0.8.0...v0.8.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **codex:** recognize multi-block AGENTS.md context ([9759724](https://github.com/TMYTiMidlY/agent-session-manager/commit/9759724c9cfe3f6c2663c4347394d581d176aafa))
+
 # [0.8.0](https://github.com/TMYTiMidlY/agent-session-manager/compare/v0.7.0...v0.8.0) (2026-11-15)
 
 
